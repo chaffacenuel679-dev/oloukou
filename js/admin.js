@@ -6,7 +6,7 @@ import { isConfigured, getDb, getAuth, ADMIN_EMAILS } from './firebase.js';
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const form = $('#editor');
-let content, photo, newPhoto = null, dirty = false, savedSnap = '';
+let content, photo, newPhoto = null, dirty = false, savedSnap = '', stale = false;
 
 /* =====================================================================
    Petits outils
@@ -23,7 +23,7 @@ const setDirty = v => { dirty = v; $('#dirty').hidden = !v; };
 // « Non enregistré » = le formulaire diffère vraiment de la dernière version enregistrée.
 const snap = () => JSON.stringify({ ...read(), updatedAt: 0 }) + (newPhoto ? '|photo' : '');
 const markSaved = () => { savedSnap = snap(); setDirty(false); };
-const refreshDirty = () => setDirty(snap() !== savedSnap);
+const refreshDirty = () => setDirty(savedSnap !== '' && snap() !== savedSnap);
 const LEVELS = ['Excellent', 'Très bien', 'Bien', 'Assez bien', 'Moyen', 'Notions'];
 
 /* =====================================================================
@@ -103,6 +103,8 @@ function readItem(div) {
 }
 // Les éléments sans titre (ou sans nom de langue) sont ignorés à l'enregistrement.
 const readList = key => $$(':scope > .item', listBox(key)).map(readItem).filter(o => o.title || o.name);
+/** Premier bloc rempli mais sans titre : il serait perdu à l'enregistrement, on prévient. */
+const untitled = () => $$('.item', form).find(el => { const o = readItem(el); return !(o.title || o.name) && (o.text || o.org || o.place || o.period || o.tasks?.length); });
 
 form.addEventListener('click', ev => {
   const t = ev.target.closest('button');
@@ -185,6 +187,8 @@ function read() {
 
 /** Contrôles avant enregistrement. Renvoie un message d'erreur ou ''. */
 function check(d) {
+  const orphan = untitled();
+  if (orphan) { orphan.open = true; return [orphan.closest('[data-panel]').dataset.panel, 'Donnez un titre au bloc « (sans titre) », ou supprimez-le.']; }
   if (!d.name) return ['profil', 'Le nom est obligatoire.'];
   if (d.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) return ['profil', "L'adresse email n'est pas valide."];
   if (d.whatsapp && (d.whatsapp.length < 8 || d.whatsapp.length > 15)) return ['profil', 'Le numéro WhatsApp doit contenir entre 8 et 15 chiffres, indicatif compris (ex. 2290197900204).'];
@@ -207,7 +211,9 @@ $('#photo-input').addEventListener('change', async ev => {
     do { // on réduit jusqu'à ce que la photo pèse moins de ~400 Ko
       const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
       const cv = Object.assign(document.createElement('canvas'), { width: Math.round(bmp.width * scale), height: Math.round(bmp.height * scale) });
-      cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+      const g = cv.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); // PNG transparent : fond blanc, pas noir
+      g.drawImage(bmp, 0, 0, cv.width, cv.height);
       data = cv.toDataURL('image/jpeg', 0.85);
       max = Math.round(max * 0.8);
     } while (data.length > 550_000 && max > 200);
@@ -240,14 +246,24 @@ form.addEventListener('submit', async ev => {
   if (problem) { openTab(problem[0]); return toast('⚠️ ' + problem[1], 'err', 6000); }
   if (JSON.stringify(data).length > 900_000) return toast('❌ Contenu trop volumineux.', 'err');
   if (!navigator.onLine) return toast('📡 Pas de connexion Internet : rien n\'a été enregistré.', 'err');
+  if (stale && !confirm("Le contenu en ligne n'a pas pu être lu à l'ouverture : enregistrer maintenant peut écraser une version plus récente. Continuer ?")) return;
   btn.disabled = true; btn.textContent = '⏳ Enregistrement…';
+  // Ce qui part maintenant ; une modification faite pendant l'envoi restera « non enregistrée ».
+  const sentSnap = snap(), sentPhoto = newPhoto;
   try {
     const { db, fs } = await getDb();
-    await fs.setDoc(fs.doc(db, 'site', 'content'), { ...data, updatedAt: fs.serverTimestamp() });
-    if (newPhoto) { await fs.setDoc(fs.doc(db, 'site', 'photo'), { data: newPhoto }); photo = newPhoto; newPhoto = null; }
+    // Textes et photo partent ensemble : tout est enregistré, ou rien.
+    const batch = fs.writeBatch(db);
+    batch.set(fs.doc(db, 'site', 'content'), { ...data, updatedAt: fs.serverTimestamp() });
+    if (sentPhoto) batch.set(fs.doc(db, 'site', 'photo'), { data: sentPhoto });
+    await batch.commit();
+    if (sentPhoto) { photo = sentPhoto; if (newPhoto === sentPhoto) newPhoto = null; }
+    stale = false;
+    $('#notice').hidden = true;
     content = { ...data, updatedAt: new Date().toISOString() };
     try { localStorage.removeItem('gbola-psd-content-v2'); } catch { /* ignore */ }
-    markSaved();
+    savedSnap = sentSnap.replace(/\|photo$/, '');
+    refreshDirty();
     toast('✅ Enregistré ! Le site et le CV sont à jour.', 'ok');
   } catch (e) {
     console.error(e);
@@ -341,8 +357,13 @@ async function openEditor() {
   let tab = 'profil';
   try { tab = sessionStorage.getItem('admin-tab') || tab; } catch { /* ignore */ }
   openTab($(`[data-tab="${tab}"]`) ? tab : 'profil');
+  form.inert = true; // rien à modifier tant que le contenu n'est pas chargé
+  form.classList.add('loading');
   const fresh = await fetchContent();
-  if (!fresh && isConfigured) showNotice("⚠️ Lecture du contenu en ligne impossible : la dernière version connue est affichée. Vérifiez la connexion avant d'enregistrer.");
+  form.inert = false;
+  form.classList.remove('loading');
+  stale = !fresh && isConfigured;
+  if (stale) showNotice("⚠️ Lecture du contenu en ligne impossible : la dernière version connue est affichée. Vérifiez la connexion avant d'enregistrer.");
   ({ content, photo } = fresh ?? cachedContent());
   fill(content);
   markSaved();
@@ -360,13 +381,14 @@ if (!isConfigured) {
     const { auth, authMod } = await getAuth();
     const provider = new authMod.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
-    authMod.getRedirectResult(auth).catch(e => console.warn(e)); // retour d'une connexion par redirection
     $('#login-btn').addEventListener('click', async () => {
       try { await authMod.signInWithPopup(auth, provider); }
       catch (e) {
-        if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment'].includes(e.code)) return authMod.signInWithRedirect(auth, provider);
         if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(e.code)) return;
+        // Pas de redirection de secours : les navigateurs récents la bloquent quand le site n'est pas sur le domaine Firebase.
         const msg = {
+          'auth/popup-blocked': 'Le navigateur a bloqué la fenêtre de connexion. Autorisez les pop-up pour ce site, puis réessayez.',
+          'auth/operation-not-supported-in-this-environment': 'Ouvrez cette page dans Chrome, Edge, Firefox ou Safari (pas depuis WhatsApp ou Facebook).',
           'auth/unauthorized-domain': "Ce domaine n'est pas autorisé dans Firebase (Authentication → Paramètres → Domaines autorisés).",
           'auth/network-request-failed': 'Pas de connexion Internet.',
           'auth/operation-not-allowed': "La connexion Google n'est pas activée dans Firebase (Authentication → Sign-in method)."

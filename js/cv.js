@@ -74,7 +74,12 @@ function levelDots(level) {
 const SITE = 'oloukou-laurent-prestation.vercel.app';
 const dateFr = iso => { const d = iso ? new Date(iso) : new Date(); return isNaN(d) ? '' : d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }); };
 
-function definition(c, photo) {
+// La police du CV n'a pas d'emojis : on les retire des textes saisis (sinon des carrés vides s'affichent).
+const noEmoji = v => typeof v === 'string' ? v.replace(/(?![©®™])[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\u200D\uFE0F]/gu, '').replace(/ {2,}/g, ' ').trim()
+  : Array.isArray(v) ? v.map(noEmoji) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, noEmoji(x)])) : v;
+
+function definition(raw, photo) {
+  const c = noEmoji(raw);
   const o = { photo: true, services: true, interests: true, headline: '', summary: '', ...(c.cv || {}) };
   const wa = String(c.whatsapp || '').replace(/\D/g, '');
   const summary = (o.summary || '').trim() || c.about;

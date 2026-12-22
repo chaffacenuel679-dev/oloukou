@@ -105,3 +105,6 @@
   .item-title { white-space: normal; flex-basis: calc(100% - 30px); }
   .item-tools { margin-left: auto; }
 }
+
+/* Contenu en cours de chargement : le formulaire est grisé et bloqué */
+#editor.loading { opacity: .45; }

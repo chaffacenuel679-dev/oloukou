@@ -57,3 +57,11 @@ npx firebase-tools emulators:start --only auth,firestore --project prestalia-olo
 
 Liste dans `js/firebase-config.js` (`ADMIN_EMAILS`) **et** dans `firestore.rules` (`isAdmin`).
 Après modification des règles : les republier dans la console Firebase (Firestore → Règles).
+
+## Scène 3D de l'accueil
+
+- `js/scene3d.js` : la ville 3D (immeuble, grue, maison, bâtiment administratif, partenaires, camion, avion).
+- `js/vendor/three.min.js` : Three.js 0.170.0 (licence MIT), réduit aux classes importées dans `scene3d.js`.
+  Pour utiliser une autre classe, il faut refaire ce fichier avec esbuild.
+- `assets/scene.webp` : image affichée avant le chargement, et à la place de la 3D si WebGL est absent,
+  si les animations ou les données sont limitées, ou en 2G.

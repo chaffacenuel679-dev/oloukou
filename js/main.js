@@ -8,7 +8,7 @@ const $ = s => document.querySelector(s);
 let c, photo, lastJson = '';
 
 // Emojis choisis d'après le texte (fonctionne aussi pour les services ajoutés depuis l'admin)
-const pick = (text, table, fallback) => (table.find(([re]) => re.test(text.toLowerCase())) || [, fallback])[1];
+const pick = (text, table, fallback) => (table.find(([re]) => re.test(String(text ?? '').toLowerCase())) || [, fallback])[1];
 const serviceEmoji = t => pick(t, [[/chantier|construct|travaux/, '🏗️'], [/fonci|terrain|parcelle/, '🏡'], [/course|démarche/, '🗂️'],[/stock|logisti|transport/, '📦'], [/administ|patrimoine|bureau/, '🗂️'], [/projet|suivi|évaluation/, '📊'],
   [/donnée|statisti|enquête|analyse/, '📈'], [/ressource|partenai|partenari|financ/, '🤝'], [/commerce|vente|boutique/, '🛒'], [/formation|conseil/, '💡']], '✨');
 const interestEmoji = t => pick(t, [[/agricult/, '🌱'], [/commerce/, '🛒'], [/associa/, '🤝'], [/voyage/, '✈️'], [/sport|foot/, '⚽'], [/lecture|livre/, '📚'], [/musique/, '🎵']], '⭐');
@@ -16,6 +16,21 @@ const stars = level => {
   const l = String(level || '').toLowerCase();
   const n = /excellent|courant|maternel|natif/.test(l) ? 5 : /très bien|tres bien/.test(l) ? 4 : /assez/.test(l) ? 3 : /bien/.test(l) ? 4 : /moyen|passable/.test(l) ? 2 : /notion|débutant/.test(l) ? 1 : 3;
   return '★'.repeat(n) + '☆'.repeat(5 - n);
+};
+
+// Ne réécrit un bloc que si son contenu a changé (évite de rejouer toutes les animations).
+const htmlOf = new Map();
+function setHtml(sel, html) {
+  if (htmlOf.get(sel) === html) return;
+  htmlOf.set(sel, html);
+  $(sel).innerHTML = html;
+}
+/** Lien d'appel : accepte « 0197900204 », « +229 01 97… » ou « 00229… ». */
+const telHref = p => {
+  const raw = String(p).trim(), d = raw.replace(/\D/g, '');
+  if (raw.startsWith('+')) return '+' + d;
+  if (d.startsWith('00')) return '+' + d.slice(2);
+  return d.startsWith('229') && d.length > 10 ? '+' + d : '+229' + d;
 };
 
 function render(data) {
@@ -36,35 +51,35 @@ function render(data) {
     if (!el.dataset.animating) el.textContent = v + (el.dataset.count === 'years' ? '+' : '');
   });
 
-  $('#services-list').innerHTML = c.services.map((s, i) => `
+  setHtml('#services-list', c.services.map((s, i) => `
     <article class="card service" data-reveal style="--d:${(i % 3) * 120}ms">
       <div class="service-head"><span class="num">${String(i + 1).padStart(2, '0')}</span><span class="service-emo" aria-hidden="true">${serviceEmoji(s.title)}</span></div>
       <h3>${esc(s.title)}</h3>
       <p>${esc(s.text)}</p>
-    </article>`).join('');
+    </article>`).join(''));
 
   const valueEmoji = t => pick(t, [[/confiance/, '🤝'], [/honnête/, '⚖️'], [/discr/, '🤫'], [/rapid/, '⚡']], '💎');
   const audienceEmoji = t => pick(t, [[/administ|occup/, '💼'], [/extérieur|étranger|diaspora|loin/, '✈️'], [/entreprise|projet|investis/, '🏢']], '👤');
-  $('#steps').innerHTML = (c.steps || []).map((st, i) => `
-    <li data-reveal style="--d:${i * 120}ms"><b>${i + 1}</b><strong>${esc(st.title)}</strong><span>${esc(st.text)}</span></li>`).join('');
-  $('#audience').innerHTML = (c.audience || []).map((a, i) => `
-    <article class="card who" data-reveal style="--d:${i * 120}ms"><span class="who-emo" aria-hidden="true">${audienceEmoji(a.title)}</span><h4>${esc(a.title)}</h4><p>${esc(a.text)}</p></article>`).join('');
-  $('#values').innerHTML = (c.values || []).map((a, i) => `
-    <div class="value" data-reveal style="--d:${i * 100}ms"><span aria-hidden="true">${valueEmoji(a.title)}</span><strong>${esc(a.title)}</strong><p>${esc(a.text)}</p></div>`).join('');
+  setHtml('#steps', (c.steps || []).map((st, i) => `
+    <li data-reveal style="--d:${i * 120}ms"><b>${i + 1}</b><strong>${esc(st.title)}</strong><span>${esc(st.text)}</span></li>`).join(''));
+  setHtml('#audience', (c.audience || []).map((a, i) => `
+    <article class="card who" data-reveal style="--d:${i * 120}ms"><span class="who-emo" aria-hidden="true">${audienceEmoji(a.title)}</span><h4>${esc(a.title)}</h4><p>${esc(a.text)}</p></article>`).join(''));
+  setHtml('#values', (c.values || []).map((a, i) => `
+    <div class="value" data-reveal style="--d:${i * 100}ms"><span aria-hidden="true">${valueEmoji(a.title)}</span><strong>${esc(a.title)}</strong><p>${esc(a.text)}</p></div>`).join(''));
 
-  $('#skills').innerHTML = c.skills.map(s => `<li>✔ ${esc(s)}</li>`).join('');
-  $('#interests').innerHTML = c.interests.map(s => `<li>${interestEmoji(s)} ${esc(s)}</li>`).join('');
-  $('#languages').innerHTML = c.languages.map(l => `<li><span>🗣️ ${esc(l.name)}</span><span><span class="stars" aria-hidden="true">${stars(l.level)}</span> ${esc(l.level)}</span></li>`).join('');
+  setHtml('#skills', c.skills.map(s => `<li>✔ ${esc(s)}</li>`).join(''));
+  setHtml('#interests', c.interests.map(s => `<li>${interestEmoji(s)} ${esc(s)}</li>`).join(''));
+  setHtml('#languages', c.languages.map(l => `<li><span>🗣️ ${esc(l.name)}</span><span><span class="stars" aria-hidden="true">${stars(l.level)}</span> ${esc(l.level)}</span></li>`).join(''));
 
-  $('#experiences').innerHTML = c.experiences.filter(e => !e.cvOnly).map(e => `
+  setHtml('#experiences', c.experiences.filter(e => !e.cvOnly).map(e => `
     <li data-reveal="right">
       <p class="period">📅 ${esc(e.period)}</p>
       <h3>${esc(e.title)}</h3>
       <p class="org">🏢 ${esc([e.org, e.place].filter(Boolean).join(' — '))}</p>
       ${e.tasks?.length ? `<ul>${e.tasks.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
-    </li>`).join('');
+    </li>`).join(''));
 
-  $('#phones').innerHTML = c.phones.map(p => `<a href="tel:+229${esc(String(p).replace(/\D/g, ''))}">${esc(p)}</a>`).join(' / ');
+  setHtml('#phones', c.phones.map(p => `<a href="tel:${esc(telHref(p))}">${esc(p)}</a>`).join(' / '));
   $('#email-link').textContent = c.email;
   $('#email-link').href = `mailto:${c.email}`;
   const wa = String(c.whatsapp || '').replace(/\D/g, '');
@@ -74,7 +89,7 @@ function render(data) {
   }
 
   const sel = $('#subject'), prev = sel.value;
-  sel.innerHTML = [...c.services.map(s => s.title), 'Autre demande'].map(t => `<option>${esc(t)}</option>`).join('');
+  setHtml('#subject', [...c.services.map(s => s.title), 'Autre demande'].map(t => `<option>${esc(t)}</option>`).join(''));
   if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
   return true;
 }
@@ -96,7 +111,8 @@ const menuBtn = $('.menu-btn'), nav = $('#nav');
 const setMenu = open => { nav.classList.toggle('open', open); menuBtn.setAttribute('aria-expanded', open); menuBtn.setAttribute('aria-label', open ? 'Fermer le menu' : 'Ouvrir le menu'); };
 menuBtn.addEventListener('click', () => setMenu(!nav.classList.contains('open')));
 nav.addEventListener('click', e => { if (e.target.closest('a')) setMenu(false); });
-addEventListener('keydown', e => { if (e.key === 'Escape') setMenu(false); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && nav.classList.contains('open')) { setMenu(false); menuBtn.focus(); } });
+document.addEventListener('click', e => { if (!e.target.closest('.topbar')) setMenu(false); });
 
 // Lien du menu correspondant à la section visible
 const links = [...nav.querySelectorAll('a[href^="#"]')];
@@ -104,7 +120,10 @@ const navIO = new IntersectionObserver(entries => entries.forEach(e => {
   if (!e.isIntersecting) return;
   links.forEach(a => a.classList.toggle('current', a.getAttribute('href') === '#' + e.target.id));
 }), { rootMargin: '-45% 0px -50% 0px' });
-links.forEach(a => { const sec = document.querySelector(a.getAttribute('href')); if (sec) navIO.observe(sec); });
+document.querySelectorAll('main > section[id]').forEach(sec => navIO.observe(sec)); // « accueil » compris : le menu s'éteint en haut de page
+
+// Le bouton WhatsApp flottant s'efface devant la section contact (il y a déjà un bouton, et il cachait le formulaire).
+new IntersectionObserver(([e]) => $('#wa-float').classList.toggle('away', e.isIntersecting), { rootMargin: '0px 0px -25% 0px' }).observe($('#contact'));
 
 // Téléchargement du CV : le générateur PDF (≈ 800 Ko) se précharge au survol, sinon au clic.
 const preload = () => import('./cv.js').then(m => m.preloadPdf()).catch(() => {});
@@ -127,6 +146,7 @@ form.addEventListener('submit', async ev => {
   ev.preventDefault();
   if (!form.reportValidity()) return;
   const d = Object.fromEntries(new FormData(form));
+  if (d.website) { form.reset(); return setStatus('✅ Merci ! Votre message a bien été envoyé.', 'ok'); } // robot
   if (!isConfigured) {
     // Sans Firebase : on ouvre la messagerie du visiteur.
     const body = `${d.message}\n\n${d.name}\n${d.email}\n${d.phone}`;
